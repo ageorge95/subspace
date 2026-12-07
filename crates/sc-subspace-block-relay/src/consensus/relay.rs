@@ -354,7 +354,7 @@ where
             ConsensusRequest::BlockDownloadV0(req) => {
                 self.on_initial_request(req).map(|rsp| rsp.encode())
             }
-            ConsensusRequest::ProtocolMessageV0(msg) => self.on_protocol_message(msg),
+            ConsensusRequest::ProtocolMessageV0(msg) => self.on_protocol_message(peer, msg),
             ConsensusRequest::FullBlockDownloadV0(req) => {
                 self.on_full_download_request(req).map(|rsp| rsp.encode())
             }
@@ -406,12 +406,13 @@ where
     /// Handles the protocol message from the client
     fn on_protocol_message(
         &self,
+        peer: PeerId,
         msg: ProtocolMessage<Block, TxHash<Pool>>,
     ) -> Result<Vec<u8>, RelayError> {
         let response = match msg {
             ProtocolMessage::CompactBlock(msg) => self
                 .compact_block
-                .on_protocol_message(msg, self.backend.as_ref())?
+                .on_protocol_message(peer, msg, self.backend.as_ref())?
                 .encode(),
         };
         Ok(response)
