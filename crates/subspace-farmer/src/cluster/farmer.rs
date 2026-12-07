@@ -16,6 +16,7 @@ use crate::farm::{
     PlottedSectors, SectorUpdate,
 };
 use anyhow::anyhow;
+use async_lock::Semaphore;
 use async_trait::async_trait;
 use derive_more::{Display, From};
 use event_listener_primitives::Bag;
@@ -38,6 +39,10 @@ use ulid::Ulid;
 
 const BROADCAST_NOTIFICATIONS_BUFFER: usize = 1000;
 const MIN_FARMER_IDENTIFICATION_INTERVAL: Duration = Duration::from_secs(1);
+/// Farms read plotted pieces one at a time, so sending more requests than this only makes them
+/// queue up on the farmer side, where they can time out (and get retried) while the farmer still
+/// spends time reading pieces nobody waits for anymore. Extra requests wait locally instead.
+const MAX_CONCURRENT_PIECE_READS_PER_FARM: usize = 2;
 
 type Handler<A> = Bag<HandlerFn<A>, A>;
 
@@ -204,6 +209,7 @@ impl PlottedSectors for ClusterPlottedSectors {
 struct ClusterPieceReader {
     farm_id_string: String,
     nats_client: NatsClient,
+    piece_reads_semaphore: Arc<Semaphore>,
 }
 
 #[async_trait]
@@ -213,6 +219,8 @@ impl PieceReader for ClusterPieceReader {
         sector_index: SectorIndex,
         piece_offset: PieceOffset,
     ) -> Result<Option<Piece>, FarmError> {
+        let _permit = self.piece_reads_semaphore.acquire().await;
+
         Ok(self
             .nats_client
             .request(
@@ -240,6 +248,7 @@ pub struct ClusterFarm {
     farm_id_string: String,
     total_sectors_count: SectorIndex,
     nats_client: NatsClient,
+    piece_reads_semaphore: Arc<Semaphore>,
     handlers: Arc<Handlers>,
     background_tasks: AsyncJoinOnDrop<()>,
 }
@@ -265,6 +274,7 @@ impl Farm for ClusterFarm {
         Arc::new(ClusterPieceReader {
             farm_id_string: self.farm_id_string.clone(),
             nats_client: self.nats_client.clone(),
+            piece_reads_semaphore: Arc::clone(&self.piece_reads_semaphore),
         })
     }
 
@@ -380,6 +390,7 @@ impl ClusterFarm {
             farm_id_string,
             total_sectors_count,
             nats_client,
+            piece_reads_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PIECE_READS_PER_FARM)),
             handlers,
             background_tasks: AsyncJoinOnDrop::new(tokio::spawn(background_tasks), true),
         })
