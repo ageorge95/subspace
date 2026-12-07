@@ -139,7 +139,7 @@ where
                 error!(
                     %error,
                     %piece_index,
-                    "Failed to retrieve first segment piece from node"
+                    "Failed to retrieve piece from node"
                 );
             }
         }
@@ -343,7 +343,7 @@ where
                             error!(
                                 %error,
                                 %piece_index,
-                                "Failed to retrieve first segment piece from node"
+                                "Failed to retrieve piece from node"
                             );
                             Some(piece_index)
                         }
