@@ -5,6 +5,7 @@ use crate::types::RelayError;
 use crate::utils::NetworkPeerHandle;
 use derive_more::From;
 use parity_scale_codec::{Decode, Encode};
+use sc_network::PeerId;
 use std::collections::BTreeMap;
 use tracing::{trace, warn};
 
@@ -246,7 +247,7 @@ pub(crate) struct CompactBlockServer<DownloadUnitId, ProtocolUnitId, ProtocolUni
 impl<DownloadUnitId, ProtocolUnitId, ProtocolUnit>
     CompactBlockServer<DownloadUnitId, ProtocolUnitId, ProtocolUnit>
 where
-    DownloadUnitId: Encode + Decode + Clone,
+    DownloadUnitId: Encode + Decode + Clone + std::fmt::Debug,
     ProtocolUnitId: Encode + Decode + Clone,
     ProtocolUnit: Encode + Decode,
 {
@@ -275,26 +276,29 @@ where
     /// Handles the additional client messages during the reconcile phase.
     pub(crate) fn on_protocol_message(
         &self,
+        peer: PeerId,
         message: CompactBlockHandshake<DownloadUnitId, ProtocolUnitId>,
         backend: &dyn ServerBackend<DownloadUnitId, ProtocolUnitId, ProtocolUnit>,
     ) -> Result<CompactBlockHandshakeResponse<ProtocolUnit>, RelayError> {
         let CompactBlockHandshake::MissingEntriesV0(request) = message;
 
         let mut protocol_units = BTreeMap::new();
-        let total_len = request.protocol_unit_ids.len();
+        let requested = request.protocol_unit_ids.len();
         for (missing_id, protocol_unit_id) in request.protocol_unit_ids {
             if let Some(protocol_unit) =
                 backend.protocol_unit(&request.download_unit_id, &protocol_unit_id)
             {
                 protocol_units.insert(missing_id, protocol_unit);
-            } else {
-                warn!("relay::on_request: missing entry not found");
             }
         }
-        if total_len != protocol_units.len() {
+        let resolved = protocol_units.len();
+        if requested != resolved {
             warn!(
-                "relay::compact_blocks::on_request: could not resolve all entries: {total_len}/{}",
-                protocol_units.len()
+                ?peer,
+                block_hash = ?request.download_unit_id,
+                %requested,
+                %resolved,
+                "relay::compact_blocks::on_request: could not resolve all missing entries",
             );
         }
         Ok(CompactBlockHandshakeResponse::from(
