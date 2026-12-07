@@ -778,10 +778,11 @@ where
 
         let actual_execution_time_ms = start.elapsed().as_millis();
 
+        // Use the imported block rather than the best block: they differ when a non-best fork block
+        // is imported.
         let runtime_api = self.client.runtime_api();
-        let best_hash = self.client.info().best_hash;
         let subspace_api_version = runtime_api
-            .api_version::<dyn SubspaceApi<Block, PublicKey>>(best_hash)
+            .api_version::<dyn SubspaceApi<Block, PublicKey>>(block_hash)
             .ok()
             .flatten()
             // It is safe to return a default version of 1, since there will always be version 1.
@@ -795,11 +796,12 @@ where
         // but we need add some buffer here to allow for block import processing
         // apart from the actual execution. A 200ms should be good enough.
         let reference_execution_time_ms =
-            (runtime_api.block_weight(best_hash)?.ref_time() / WEIGHT_REF_TIME_PER_MILLIS) + 200;
+            (runtime_api.block_weight(block_hash)?.ref_time() / WEIGHT_REF_TIME_PER_MILLIS) + 200;
 
         if actual_execution_time_ms > reference_execution_time_ms as u128 {
             warn!(
-                ?best_hash,
+                %block_number,
+                ?block_hash,
                 ?reference_execution_time_ms,
                 "Slow Consensus block execution, took {actual_execution_time_ms} ms"
             );
