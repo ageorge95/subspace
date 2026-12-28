@@ -1,0 +1,57 @@
+name: Release Windows build
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows-x86_64-skylake:
+    runs-on: windows-2022
+    env:
+      RUSTFLAGS: "-C target-cpu=skylake"
+
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Install Protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build farmer and node
+        shell: pwsh
+        run: |
+          cargo -Zgitoxide -Zgit build --locked -Z build-std --target x86_64-pc-windows-msvc --profile production --bin subspace-farmer --bin subspace-node
+
+      - name: Stage release assets
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $safeTag = $env:RELEASE_TAG -replace '/', '-'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Move-Item "target/x86_64-pc-windows-msvc/production/subspace-farmer.exe" "dist/subspace-farmer-windows-x86_64-skylake-$safeTag.exe"
+          Move-Item "target/x86_64-pc-windows-msvc/production/subspace-node.exe" "dist/subspace-node-windows-x86_64-skylake-$safeTag.exe"
+
+      - name: Upload assets to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $safeTag = $env:RELEASE_TAG -replace '/', '-'
+          gh release upload $env:RELEASE_TAG `
+            "dist/subspace-farmer-windows-x86_64-skylake-$safeTag.exe" `
+            "dist/subspace-node-windows-x86_64-skylake-$safeTag.exe" `
+            --clobber
